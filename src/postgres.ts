@@ -113,6 +113,11 @@ function getPool(info: FullConnectionInfo): pg.Pool {
       keepAlive: true,
       keepAliveInitialDelayMillis: 30000,
     });
+    // 空闲连接出错时 pg 会在 Pool 上触发 'error' 事件；
+    // 未注册监听器会变成未捕获异常，直接杀掉整个 MCP 进程。
+    pool.on("error", (error) => {
+      console.error(`[postgres] idle client error (${key}):`, error?.message || error);
+    });
     poolCache.set(key, pool);
   }
 

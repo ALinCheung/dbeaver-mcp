@@ -100,6 +100,18 @@ function getRedisClient(info: RedisConnectionInfo): Redis {
     enableOfflineQueue: false,
   });
 
+  // ioredis 在连接断开/重连失败时会触发 'error' 事件，
+  // 必须监听，否则会被当成未处理错误。
+  redis.on("error", (error) => {
+    console.error(`[redis] client error (${key}):`, (error as any)?.message || error);
+  });
+  // 连接彻底结束后从缓存移除，下次调用会重新建立连接。
+  redis.on("end", () => {
+    if (redisClientCache.get(key) === redis) {
+      redisClientCache.delete(key);
+    }
+  });
+
   redisClientCache.set(key, redis);
   return redis;
 }

@@ -6,6 +6,7 @@
 import mysql from "mysql2/promise";
 import type { FullConnectionInfo } from "./dbeaver.js";
 import crypto from "node:crypto";
+import { EventEmitter } from "node:events";
 
 export interface QueryResult {
   columns: string[];
@@ -46,6 +47,12 @@ function getPool(info: FullConnectionInfo): mysql.Pool {
       queueLimit: 0,
       connectTimeout: 10000,
     });
+    // mysql2 的连接在空闲期报错时会在 Pool 上触发 'error' 事件，
+    // 没有监听器会抛未捕获异常并终止 MCP 进程。
+    // (mysql2 的 promise Pool 类型漏了通用 on(event: string) 重载，这里按 EventEmitter 处理)
+    (pool as unknown as EventEmitter).on("error", (error: Error) => {
+      console.error(`[mysql] pool error (${key}):`, error?.message || error);
+    });
     poolCache.set(key, pool);
   }
   return poolCache.get(key)!;
@@ -62,7 +69,7 @@ export function clearPoolCache(): void {
 }
 
 export async function mysqlConnect(info: FullConnectionInfo): Promise<mysql.Connection> {
-  return mysql.createConnection({
+  const connection = await mysql.createConnection({
     host: info.host,
     port: parseInt(info.port, 10) || 3306,
     database: info.database || undefined,
@@ -70,6 +77,10 @@ export async function mysqlConnect(info: FullConnectionInfo): Promise<mysql.Conn
     password: info.password,
     connectTimeout: 10000,
   });
+  connection.on("error", (error) => {
+    console.error(`[mysql] connection error:`, (error as any)?.message || error);
+  });
+  return connection;
 }
 
 export async function runQuery(
